@@ -80,6 +80,17 @@
   }
 }
 
+/* Cards pad their own sides only, so give the first and last section room above and below.
+   Padding classes on the card or the section still win (utilities override this layer). */
+@layer components {
+  :where([data-slot="card"]:not([class*=" p-"], [class*=" py-"], [class*=" pt-"])) > :where([data-slot^="card-"]:first-child) {
+    padding-top: 1.5rem;
+  }
+  :where([data-slot="card"]:not([class*=" p-"], [class*=" py-"], [class*=" pb-"])) > :where([data-slot^="card-"]:last-child) {
+    padding-bottom: 1.5rem;
+  }
+}
+
 @layer utilities {
   .glass {
     @apply bg-white/10 backdrop-blur-md border border-white/20;
