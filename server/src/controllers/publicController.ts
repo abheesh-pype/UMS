@@ -1,11 +1,12 @@
 // @ts-nocheck
+import { runUnscoped } from '../lib/tenant.js';
 import { Response, Request } from 'express';
 import prisma from '../lib/prisma.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getOnboardingStatusByCode } from '../services/onboardingStatusService.js';
 import { createHash, randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
-import { getSingleTenantContext } from '../utils/contextHelper.js';
+import { getTenantContext } from '../utils/contextHelper.js';
 import { saveEnrollmentUpload } from '../services/fileStorage.js';
 import { getStudentPortalPassword } from '../utils/studentPortalAccess.js';
 import { parseInitialPayment, parseInitialPaymentProof } from '../utils/initialPayment.js';
@@ -154,7 +155,7 @@ const getPublicProgramAndSession = async (organizationId: string, programId: str
       organizationId,
       status: 'active',
       isDeleted: false,
-      university: { singletonKey: 'primary', status: 'active' },
+      university: { status: 'active' },
     },
     include: {
       university: { select: { id: true, name: true, code: true, category: true, optionalFields: true } },
@@ -215,7 +216,7 @@ const findStudentInvite = async (token: unknown, organizationId: string) => {
 };
 
 export const getPublicStudentInvite = asyncHandler(async (req: Request, res: Response) => {
-  const { organizationId } = await getSingleTenantContext();
+  const { organizationId } = await getTenantContext();
   const invite = await findStudentInvite(req.params.token, organizationId);
   if (!invite) {
     res.status(404).json({ success: false, message: 'This invite link is invalid or has expired' });
@@ -225,7 +226,7 @@ export const getPublicStudentInvite = asyncHandler(async (req: Request, res: Res
 });
 
 export const getPublicStudentEnrollmentPrograms = asyncHandler(async (req: Request, res: Response) => {
-  const { organizationId } = await getSingleTenantContext();
+  const { organizationId } = await getTenantContext();
   const inviteToken = typeof req.query.invite === 'string' ? req.query.invite : '';
   const invite = inviteToken ? await findStudentInvite(inviteToken, organizationId) : null;
   if (inviteToken && !invite) {
@@ -237,7 +238,7 @@ export const getPublicStudentEnrollmentPrograms = asyncHandler(async (req: Reque
       organizationId,
       status: 'active',
       isDeleted: false,
-      university: { singletonKey: 'primary', status: 'active' },
+      university: { status: 'active' },
       ...(invite && invite.programIds.length > 0 ? { id: { in: invite.programIds } } : {}),
       ...(invite && invite.universityIds.length > 0 ? { universityId: { in: invite.universityIds } } : {}),
     },
@@ -257,10 +258,10 @@ export const getPublicStudentEnrollmentPrograms = asyncHandler(async (req: Reque
 });
 
 export const getPublicStudentEnrollmentSessions = asyncHandler(async (req: Request, res: Response) => {
-  const { organizationId } = await getSingleTenantContext();
+  const { organizationId } = await getTenantContext();
   const programId = typeof req.query.programId === 'string' ? req.query.programId : '';
   const program = await prisma.program.findFirst({
-    where: { id: programId, organizationId, status: 'active', isDeleted: false, university: { singletonKey: 'primary' } },
+    where: { id: programId, organizationId, status: 'active', isDeleted: false },
     select: { id: true, universityId: true },
   });
   if (!program) {
@@ -277,7 +278,7 @@ export const getPublicStudentEnrollmentSessions = asyncHandler(async (req: Reque
 });
 
 export const checkPublicStudentEnrollmentEmail = asyncHandler(async (req: Request, res: Response) => {
-  const { organizationId } = await getSingleTenantContext();
+  const { organizationId } = await getTenantContext();
   const email = typeof req.body.studentEmail === 'string' ? req.body.studentEmail.trim().toLowerCase() : '';
   const programId = typeof req.body.programId === 'string' ? req.body.programId : '';
   const sessionId = typeof req.body.sessionId === 'string' ? req.body.sessionId : '';
@@ -290,8 +291,8 @@ export const checkPublicStudentEnrollmentEmail = asyncHandler(async (req: Reques
     res.status(400).json({ success: false, isUnique: false, message: 'Selected program or admission session is invalid' });
     return;
   }
-  const existing = await prisma.student.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
-  const account = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
+  const existing = await runUnscoped(async () => await prisma.student.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } }));
+  const account = await runUnscoped(async () => await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } }));
   const duplicateEnrollment = await prisma.enrollment.findFirst({
     where: { organizationId, studentEmail: email, programId, sessionId },
     select: { id: true },
@@ -309,7 +310,7 @@ export const uploadPublicEnrollmentFile = asyncHandler(async (req: Request, res:
     res.status(400).json({ success: false, message: 'No file uploaded' });
     return;
   }
-  const { organizationId } = await getSingleTenantContext();
+  const { organizationId } = await getTenantContext();
   res.json({
     success: true,
     url: await saveEnrollmentUpload(req.file, organizationId),
@@ -318,7 +319,7 @@ export const uploadPublicEnrollmentFile = asyncHandler(async (req: Request, res:
 });
 
 export const createPublicStudentEnrollment = asyncHandler(async (req: Request, res: Response) => {
-  const { organizationId } = await getSingleTenantContext();
+  const { organizationId } = await getTenantContext();
   const {
     studentName, studentEmail, studentPhone, studentAddress, programId, sessionId, documents, educationalDetails,
     specialisation, abcId, debId, dob, religion, caste, fatherName, motherName, parentMobile, studentPhoto,
@@ -405,8 +406,8 @@ export const createPublicStudentEnrollment = asyncHandler(async (req: Request, r
   }
 
   const [existingUser, existingStudent, duplicateEnrollment, feeStructure] = await Promise.all([
-    prisma.user.findFirst({ where: { email: { equals: normalizedEmail, mode: 'insensitive' } }, select: { id: true } }),
-    prisma.student.findFirst({ where: { email: { equals: normalizedEmail, mode: 'insensitive' } }, select: { id: true } }),
+    runUnscoped(async () => await prisma.user.findFirst({ where: { email: { equals: normalizedEmail, mode: 'insensitive' } }, select: { id: true } })),
+    runUnscoped(async () => await prisma.student.findFirst({ where: { email: { equals: normalizedEmail, mode: 'insensitive' } }, select: { id: true } })),
     prisma.enrollment.findFirst({
       where: { organizationId, studentEmail: normalizedEmail, programId, sessionId },
       select: { id: true },

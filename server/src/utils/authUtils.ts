@@ -1,3 +1,4 @@
+import { runUnscoped } from '../lib/tenant.js';
 // @ts-nocheck
 import bcrypt from 'bcryptjs';
 import prisma from '../lib/prisma.js';
@@ -50,7 +51,7 @@ export const getOrganizationUserIdPattern = async (organizationId?: string | nul
 /**
  * Generate a unique userId in the format IITSRPS0001
  */
-export const generateUserId = async (organizationId?: string | null): Promise<string> => {
+export const generateUserId = (organizationId?: string | null): Promise<string> => runUnscoped(async () => {
   const prefix = await getOrganizationUserIdPattern(organizationId);
   const lastUser = await prisma.user.findFirst({
     where: {
@@ -80,13 +81,13 @@ export const generateUserId = async (organizationId?: string | null): Promise<st
   }
 
   return userId;
-};
+});
 
 /**
  * Generate a unique study center admin userId based on the configured org pattern.
  * Example: "aaaaaaa" => "aaaaaaa0009"
  */
-export const generateStudyCenterUserId = async (organizationId?: string | null): Promise<string> => {
+export const generateStudyCenterUserId = (organizationId?: string | null): Promise<string> => runUnscoped(async () => {
   const prefix = await getOrganizationStudyCenterPattern(organizationId);
   const lastUser = await prisma.user.findFirst({
     where: {
@@ -116,4 +117,4 @@ export const generateStudyCenterUserId = async (organizationId?: string | null):
   }
 
   return userId;
-};
+});

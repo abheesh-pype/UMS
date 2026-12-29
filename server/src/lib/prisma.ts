@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import dotenv from 'dotenv';
+import { tenantExtension } from './tenant.js';
 
 dotenv.config();
 
@@ -59,7 +60,7 @@ const prismaClientSingleton = () => {
         }
       },
     },
-  });
+  }).$extends(tenantExtension);
 };
 
 declare global {

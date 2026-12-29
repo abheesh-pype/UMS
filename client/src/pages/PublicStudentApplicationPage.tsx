@@ -1,3 +1,4 @@
+import { withUniversity } from '@/lib/university';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, FileCheck2, Loader2, Upload } from 'lucide-react';
 import { EnrollStudentPanel } from '@/components/panels/EnrollStudentPanel';
@@ -143,7 +144,7 @@ export default function PublicStudentApplicationPage() {
     setCredentialPassword(result.initialPassword);
     setShowCredentials(true);
     setIsStatusView(true);
-    window.history.pushState({}, '', '/application-status');
+    window.history.pushState({}, '', withUniversity('/application-status'));
     setLoading(true);
     await fetchStatus({ email: result.studentEmail, password: result.initialPassword });
   };
@@ -179,7 +180,7 @@ export default function PublicStudentApplicationPage() {
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => {
                 setIsStatusView(true);
-                window.history.pushState({}, '', '/application-status');
+                window.history.pushState({}, '', withUniversity('/application-status'));
               }}>Check application status</Button>
               <Button variant="outline" onClick={() => window.location.assign('/')}>Back to home</Button>
             </div>
@@ -227,7 +228,7 @@ export default function PublicStudentApplicationPage() {
               <Button type="button" variant="ghost" className="w-full" onClick={() => {
                 setIsStatusView(false);
                 setStatusAccessError('');
-                window.history.pushState({}, '', '/apply');
+                window.history.pushState({}, '', withUniversity('/apply'));
               }}>Back to enrollment form</Button>
             </form>
           </CardContent>
@@ -425,7 +426,7 @@ export default function PublicStudentApplicationPage() {
             setStatusAccessError('');
             setCredentialPassword('');
             setIsStatusView(true);
-            window.history.pushState({}, '', '/application-status');
+            window.history.pushState({}, '', withUniversity('/application-status'));
           }}>Sign out of status</Button>
           <Button variant="ghost" onClick={() => window.location.assign('/')}>Return to university home</Button>
         </div>

@@ -1,3 +1,4 @@
+import { getUniversityCode } from '@/lib/university';
 import axios, { type AxiosInstance, type AxiosError } from 'axios';
 import { finishOperationRequest, startOperationRequest } from './operationTracker';
 
@@ -21,6 +22,15 @@ class ApiService {
         const token = localStorage.getItem('token');
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
+        }
+        // Public pages opened from a university's own page act for that university
+        const universityCode = getUniversityCode();
+        if (universityCode && config.url?.startsWith('/public/')) {
+          config.headers['X-University-Code'] = universityCode;
+        }
+        const inviteToken = new URLSearchParams(window.location.search).get('invite');
+        if (inviteToken && config.url?.startsWith('/public/')) {
+          config.headers['X-Invite-Token'] = inviteToken;
         }
         if (['post', 'put', 'patch', 'delete'].includes(config.method?.toLowerCase() || '')) {
           this.operationRequests.set(config, startOperationRequest());

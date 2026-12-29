@@ -8,3 +8,6 @@ coverage/
 .vscode/
 
 /src/generated/prisma
+
+# Backups of deleted universities (personal data)
+backups/

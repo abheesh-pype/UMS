@@ -1,3 +1,4 @@
+import { SuperadminComplaintsPanel } from '@/components/panels/SuperadminComplaintsPanel';
 import { useState, useEffect, lazy } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import api from '@/lib/api';
@@ -118,7 +119,7 @@ export function Dashboard({ useDepartmentDashboard, initialTab, onNavigateToTabl
   }, [useDepartmentDashboard, user?.departmentId, hasSubDept]);
 
   if (initialTab === 'complaints') {
-    return <ComplaintsPanel />;
+    return user?.role === 'superadmin' ? <SuperadminComplaintsPanel /> : <ComplaintsPanel />;
   }
 
   if (initialTab === 'academic-overview' && user?.role === 'academic_admin') {

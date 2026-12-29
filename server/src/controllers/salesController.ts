@@ -262,7 +262,7 @@ export const generateInvite = asyncHandler(async (req: AuthRequest, res: Respons
   let universityIds = idList(req.body?.universityIds);
   if (universityIds.length === 0) {
     // One university per organization: use it automatically instead of asking the user to pick it.
-    const primary = await prisma.university.findFirst({ where: { organizationId: req.user.organizationId, singletonKey: 'primary' }, select: { id: true } });
+    const primary = await prisma.university.findFirst({ where: { organizationId: req.user.organizationId }, select: { id: true } });
     if (primary) universityIds = [primary.id];
   }
   const programIds = idList(req.body?.programIds);

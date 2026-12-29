@@ -15,7 +15,6 @@ import { upsertStudyCenterAdmissionInvoice } from '../services/invoiceService.js
 export const getUniversities = asyncHandler(async (req: AuthRequest, res: Response) => {
   const universities = await prisma.university.findMany({
     where: {
-      singletonKey: 'primary',
       organizationId: req.user.organizationId,
     },
     include: { allowedBranches: true }
@@ -31,7 +30,6 @@ export const getUniversity = asyncHandler(async (req: AuthRequest, res: Response
   const university = await prisma.university.findFirst({
     where: {
       id: req.params.id,
-      singletonKey: 'primary',
       organizationId: req.user.organizationId,
     },
     include: { allowedBranches: true }
@@ -48,7 +46,7 @@ export const getUniversity = asyncHandler(async (req: AuthRequest, res: Response
 });
 export const createUniversity = asyncHandler(async (req: AuthRequest, res: Response) => {
   const existingUniversity = await prisma.university.findUnique({
-    where: { singletonKey: 'primary' },
+    where: { organizationId: req.user.organizationId },
     select: { id: true },
   });
   if (existingUniversity) {
@@ -57,7 +55,12 @@ export const createUniversity = asyncHandler(async (req: AuthRequest, res: Respo
   }
 
   const { allowedBranchIds, ...rest } = req.body;
-  const data: any = { organizationId: req.user.organizationId };
+  // singletonKey is unique, so this also keeps it to one university per organization
+  const platform = await prisma.organization.findUnique({ where: { id: req.user.organizationId }, select: { singletonKey: true } });
+  const data: any = {
+    organizationId: req.user.organizationId,
+    singletonKey: platform?.singletonKey === 'primary' ? 'primary' : req.user.organizationId,
+  };
   for (const field of ['name', 'code', 'address', 'contact', 'country', 'status', 'subDepartmentId', 'category', 'coordinatorName', 'optionalFields']) {
     if (rest[field] !== undefined) data[field] = rest[field];
   }
@@ -84,7 +87,6 @@ export const updateUniversity = asyncHandler(async (req: AuthRequest, res: Respo
   const existingUniversity = await prisma.university.findFirst({
     where: {
       id: req.params.id,
-      singletonKey: 'primary',
       organizationId: req.user.organizationId,
     },
     select: { id: true },
@@ -114,7 +116,6 @@ export const deleteUniversity = asyncHandler(async (req: AuthRequest, res: Respo
   const university = await prisma.university.findFirst({
     where: {
       id: req.params.id,
-      singletonKey: 'primary',
       organizationId: req.user.organizationId,
     },
     select: { id: true },
@@ -132,7 +133,6 @@ export const activateUniversity = asyncHandler(async (req: AuthRequest, res: Res
   const existingUniversity = await prisma.university.findFirst({
     where: {
       id: req.params.id,
-      singletonKey: 'primary',
       organizationId: req.user.organizationId,
     },
     select: { id: true },
@@ -150,7 +150,6 @@ export const getPrograms = asyncHandler(async (req: AuthRequest, res: Response) 
   const where: any = {
     organizationId: req.user.organizationId,
     isDeleted: false,
-    university: { singletonKey: 'primary' },
   };
   if (req.user.role === 'center_admin') {
     const centerId = (req.user as any).studyCenterId;
@@ -207,7 +206,6 @@ export const getProgram = asyncHandler(async (req: AuthRequest, res: Response) =
     where: {
       id: req.params.id,
       organizationId: req.user.organizationId,
-      university: { singletonKey: 'primary' },
     },
     include: {
       university: true,
@@ -231,7 +229,6 @@ export const createProgram = asyncHandler(async (req: AuthRequest, res: Response
     where: {
       ...(req.user.universityId ? { id: req.user.universityId } : {}),
       organizationId: req.user.organizationId,
-      singletonKey: 'primary',
     },
     select: { id: true },
   });
@@ -355,7 +352,6 @@ export const importProgramsFromSession = asyncHandler(async (req: AuthRequest, r
     where: {
       ...(req.user.universityId ? { id: req.user.universityId } : {}),
       organizationId: req.user.organizationId,
-      singletonKey: 'primary',
     },
     select: { id: true },
   });
@@ -492,7 +488,6 @@ export const updateProgram = asyncHandler(async (req: AuthRequest, res: Response
     where: {
       id: req.params.id,
       organizationId: req.user.organizationId,
-      university: { singletonKey: 'primary' },
     },
     select: { id: true },
   });
@@ -510,7 +505,6 @@ export const deleteProgram = asyncHandler(async (req: AuthRequest, res: Response
     where: {
       id: req.params.id,
       organizationId: req.user.organizationId,
-      university: { singletonKey: 'primary' },
     },
     include: { _count: { select: { enrollments: true } } }
   });
@@ -536,7 +530,6 @@ export const activateProgram = asyncHandler(async (req: AuthRequest, res: Respon
     where: {
       id: req.params.id,
       organizationId: req.user.organizationId,
-      university: { singletonKey: 'primary' },
     },
     select: { id: true },
   });
@@ -598,7 +591,6 @@ export const getProgramSemesters = asyncHandler(async (req: AuthRequest, res: Re
       id: req.params.programId,
       organizationId: req.user.organizationId,
       isDeleted: false,
-      university: { singletonKey: 'primary' },
     },
     select: { id: true },
   });
@@ -621,7 +613,6 @@ export const createProgramSemester = asyncHandler(async (req: AuthRequest, res: 
       id: req.params.programId,
       organizationId: req.user.organizationId,
       isDeleted: false,
-      university: { singletonKey: 'primary' },
     },
     select: { id: true },
   });
@@ -699,7 +690,6 @@ export const getProgramModules = asyncHandler(async (req: AuthRequest, res: Resp
       id: req.params.programId,
       organizationId: req.user.organizationId,
       isDeleted: false,
-      university: { singletonKey: 'primary' },
     },
     select: { id: true }
   });
@@ -727,7 +717,6 @@ export const createProgramModule = asyncHandler(async (req: AuthRequest, res: Re
       id: req.params.programId,
       organizationId: req.user.organizationId,
       isDeleted: false,
-      university: { singletonKey: 'primary' },
     },
     select: { id: true, academicSessionId: true }
   });
@@ -1771,7 +1760,6 @@ export const getPendingVerificationCenters = asyncHandler(async (req: AuthReques
       where: {
         id: { in: center.universityIds || [] },
         organizationId: req.user.organizationId,
-        singletonKey: 'primary',
       },
       select: { id: true, name: true, code: true },
     }),

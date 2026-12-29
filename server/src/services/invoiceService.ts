@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { runUnscoped } from '../lib/tenant.js';
 import prisma from '../lib/prisma.js';
 
 /**
@@ -45,11 +46,11 @@ export const generateNextInvoiceNumber = async (organizationId: string): Promise
   let candidate = `INV-${currentYear}-${String(nextSeq).padStart(5, '0')}`;
 
   // Ensure uniqueness in case of race condition
-  let exists = await prisma.invoice.findUnique({ where: { invoiceNo: candidate } });
+  let exists = await runUnscoped(async () => await prisma.invoice.findUnique({ where: { invoiceNo: candidate } }));
   while (exists) {
     nextSeq += 1;
     candidate = `INV-${currentYear}-${String(nextSeq).padStart(5, '0')}`;
-    exists = await prisma.invoice.findUnique({ where: { invoiceNo: candidate } });
+    exists = await runUnscoped(async () => await prisma.invoice.findUnique({ where: { invoiceNo: candidate } }));
   }
 
   return candidate;

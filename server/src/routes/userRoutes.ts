@@ -10,11 +10,12 @@ import {
   deleteUser,
   bulkImportUsers,
 } from '../controllers/userController.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, guardSuperadminRole } from '../middleware/auth.js';
 
 const router = express.Router();
 
 router.use(protect);
+router.use(guardSuperadminRole);
 
 router.post('/bulk-import', authorize('superadmin', 'org_admin', 'hr_admin'), bulkImportUsers);
 router.put('/:id/role', authorize('superadmin', 'org_admin', 'hr_admin'), transferUser);

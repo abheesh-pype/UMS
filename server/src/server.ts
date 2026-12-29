@@ -21,6 +21,8 @@ dotenv.config();
 // Import routes
 import integrationRoutes from './routes/integrationRoutes.js';
 import authRoutes from './routes/authRoutes.js';
+import siteRoutes from './routes/siteRoutes.js';
+import tenantRoutes from './routes/tenantRoutes.js';
 import organizationRoutes from './routes/organizationRoutes.js';
 import licenseRoutes from './routes/licenseRoutes.js';
 import departmentRoutes from './routes/departmentRoutes.js';
@@ -64,6 +66,9 @@ connectDatabase();
 
 // Security middleware
 app.use(helmet());
+
+// Universities' own websites: has its own per-university origin rules, so it sits before CORS
+app.use('/api/site/v1', siteRoutes);
 
 // CORS
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:5578')
@@ -129,6 +134,7 @@ const API_VERSION = process.env.API_VERSION || 'v1';
 // Mount routes
 app.use('/api/integrations', integrationRoutes);
 app.use(`/api/${API_VERSION}/auth`, authRoutes);
+app.use(`/api/${API_VERSION}/tenants`, tenantRoutes);
 app.use(`/api/${API_VERSION}/organizations`, organizationRoutes);
 app.use(`/api/${API_VERSION}/licenses`, licenseRoutes);
 app.use(`/api/${API_VERSION}/departments`, departmentRoutes);

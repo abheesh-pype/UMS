@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import type { User, UserRole } from '@/types/erp';
 import api from '@/lib/api';
+import { forgetUniversity, rememberUniversity } from '@/lib/brand';
 
 interface AuthContextType {
   user: User | null;
@@ -12,6 +13,11 @@ interface AuthContextType {
   loading: boolean;
 }
 
+// A code works once, so repeated effect runs must share the same request
+let pendingHandoff: Promise<string> | null = null;
+const handoffRequest = (code: string) =>
+  (pendingHandoff ??= api.post('/auth/handoff', { code }).then(response => response.data.data.token));
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -20,12 +26,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Check for existing session on mount
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
+    // A university's own website sends users here with a one-time sign-in code
+    const code = new URLSearchParams(window.location.hash.slice(1)).get('handoff');
+    if (code) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      localStorage.removeItem('token'); // never fall back to whoever was signed in before
+    }
+    const session = code
+      ? handoffRequest(code).then(token => localStorage.setItem('token', token))
+      : Promise.resolve();
+
+    if (code || localStorage.getItem('token')) {
       // Verify token and get user data
-      api.get('/auth/me')
+      session.then(() => api.get('/auth/me'))
         .then(response => {
           if (response.data.success) {
+            rememberUniversity(response.data.data);
             setUser(response.data.data);
           }
         })
@@ -46,6 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (response.data.success) {
       const { token, user: userData } = response.data.data;
       localStorage.setItem('token', token);
+      // Have the university's colors in place before its dashboard appears
+      await api.get('/auth/me').then(me => rememberUniversity(me.data.data)).catch(forgetUniversity);
       setUser(userData);
       return true;
     }
@@ -54,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     localStorage.removeItem('token');
+    forgetUniversity();
     setUser(null);
   }, []);
 
@@ -98,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {loading ? (
         <div className="min-h-screen flex items-center justify-center">
           <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
             <p className="text-gray-600">Loading...</p>
           </div>
         </div>

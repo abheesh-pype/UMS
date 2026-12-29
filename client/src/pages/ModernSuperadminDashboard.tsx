@@ -1,366 +1,320 @@
-import { useState, useEffect } from 'react';
-import { 
-  Shield,
-  Building2, 
-  Users, 
-  ShieldAlert, 
-  Globe, 
-  Lock, 
-  Server,
-  Key,
-  Search,
+import { useState, useEffect, useCallback, type ElementType, type ReactNode } from 'react';
+import {
+  Building2,
+  CheckCircle2,
   ChevronRight,
-  MoreHorizontal
+  CircleAlert,
+  Database,
+  BookOpen,
+  GraduationCap,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Phone,
+  RefreshCw,
+  Server,
+  Users,
 } from 'lucide-react';
-import { 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer,
-  AreaChart,
-  Area
-} from 'recharts';
+import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
-import { OrganizationsPanel } from '@/components/panels/OrganizationsPanel';
-import { UniversitiesPanel } from '@/components/panels/UniversitiesPanel';
-import { UsersPanel } from '@/components/panels/UsersPanel';
-import { DepartmentsPanel } from '@/components/panels/DepartmentsPanel';
-import { LicensesPanel } from '@/components/panels/LicensesPanel';
-import { SubDepartmentsPanel } from '@/components/panels/SubDepartmentsPanel';
-import { CentersAdmissionsPanel } from '@/components/panels/CentersAdmissionsPanel';
-import { MyDocumentsPanel } from '@/components/panels/hr/MyDocumentsPanel';
+import { TenantsPanel } from '@/components/panels/TenantsPanel';
 
-const globalActivity = [
-  { time: '00:00', requests: 120, latency: 45 },
-  { time: '04:00', requests: 80, latency: 42 },
-  { time: '08:00', requests: 450, latency: 68 },
-  { time: '12:00', requests: 890, latency: 85 },
-  { time: '16:00', requests: 720, latency: 72 },
-  { time: '20:00', requests: 340, latency: 50 },
-  { time: '23:59', requests: 180, latency: 46 },
-];
+interface Organization {
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  status?: string | null;
+}
 
-export function ModernSuperadminDashboard({ initialTab, onNavigate: _onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
-  const [loading, setLoading] = useState(false);
-  const [metrics, setMetrics] = useState<any>({});
-  const [activeTab, setActiveTab] = useState(initialTab || 'overview');
+interface University {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+  category?: string | null;
+  coordinatorName?: string | null;
+}
 
-  useEffect(() => {
-    setActiveTab(initialTab || 'overview');
-  }, [initialTab]);
+interface Count { label: string; count: number; }
 
-  useEffect(() => {
-    fetchGlobalMetrics();
+interface OverviewData {
+  totals: { students: number; studyCenters: number; programs: number; staff: number };
+  admissionsByMonth: { month: string; count: number }[];
+  admissionsByStage: Count[];
+  centersByStatus: Count[];
+}
+
+type Health = 'checking' | 'ok' | 'database-down' | 'unreachable';
+
+const API_ORIGIN = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/api\/v1\/?$/, '');
+
+export function ModernSuperadminDashboard({ initialTab, onNavigate }: { initialTab?: string, onNavigate?: (tab: string) => void }) {
+  if (initialTab === 'tenants') {
+    return <TenantsPanel />;
+  }
+  return <Overview onNavigate={onNavigate} />;
+}
+
+function Overview({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+  const [organization, setOrganization] = useState<Organization | null>(null);
+  const [university, setUniversity] = useState<University | null>(null);
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [health, setHealth] = useState<Health>('checking');
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+
+  const checkHealth = useCallback(async () => {
+    setHealth('checking');
+    try {
+      const response = await fetch(`${API_ORIGIN}/health`);
+      const body = await response.json();
+      setHealth(body.database === 'connected' ? 'ok' : 'database-down');
+    } catch {
+      setHealth('unreachable');
+    }
+    setCheckedAt(new Date());
   }, []);
 
-  const fetchGlobalMetrics = async () => {
-    setLoading(true);
-    try {
-      const response = await api.get('/dashboard/metrics');
-      setMetrics(response.data.data || {});
-    } catch (error) {
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    checkHealth();
+    Promise.all([api.get('/organizations'), api.get('/operations/universities'), api.get('/dashboard/metrics')])
+      .then(([organizations, universities, metrics]) => {
+        setOrganization(organizations.data.data?.[0] ?? null);
+        setUniversity(universities.data.data?.[0] ?? null);
+        setData(metrics.data.data?.overview ?? null);
+      })
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
+  }, [checkHealth]);
 
   if (loading) {
-    return <div className="p-8"><div className="h-64 bg-muted rounded-xl animate-pulse" /></div>;
+    return <div className="h-64 rounded-xl bg-muted animate-pulse" />;
   }
 
+  const details = [
+    { label: 'Name', value: organization?.name, icon: Building2 },
+    { label: 'Email', value: organization?.email, icon: Mail },
+    { label: 'Phone', value: organization?.phone, icon: Phone },
+    { label: 'Address', value: organization?.address, icon: MapPin },
+  ];
+  const filled = details.filter(detail => detail.value).length;
+  const months = (data?.admissionsByMonth ?? []).map(({ month, count }) => ({
+    label: new Date(`${month}-01T00:00:00`).toLocaleString(undefined, { month: 'short' }),
+    count,
+  }));
+
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      {/* Superadmin Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-6 animate-in fade-in duration-500">
+      <header className="flex flex-col gap-4 pb-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-primary mb-2">
-            <div className="rounded-md bg-primary/10 p-1.5"><Shield className="w-3.5 h-3.5" /></div>
-            <span className="text-xs font-bold uppercase tracking-widest">Mission Control</span>
-          </div>
-          <h1 className="text-4xl font-bold tracking-tight text-foreground">Global Administration</h1>
-          <p className="text-muted-foreground mt-2 text-sm">Managing {metrics.totalOrganizations || 8} universities across the institutional network.</p>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Overview</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {organization?.name ? `Administration for ${organization.name}` : 'University administration'}
+          </p>
         </div>
+        <Button variant="outline" size="sm" onClick={() => onNavigate?.('complaints')}>
+          <MessageSquare className="mr-2 h-4 w-4" />
+          Complaints
+        </Button>
+      </header>
+
+      {(failed || !data) && (
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
+          <CircleAlert className="h-4 w-4 shrink-0 text-destructive" />
+          Some figures could not be loaded. Refresh the page to try again.
+        </div>
+      )}
+
+      {data && (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
+            <Stat label="Students" value={data.totals.students} icon={GraduationCap} />
+            <Stat label="Study centres" value={data.totals.studyCenters} icon={Building2} />
+            <Stat label="Programmes" value={data.totals.programs} icon={BookOpen} />
+            <Stat label="Active staff" value={data.totals.staff} icon={Users} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <ChartCard className="lg:col-span-2" title="New admissions" description="Applications received in the last 6 months">
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={months} margin={{ top: 24, right: 0, bottom: 0, left: -24 }}>
+                  <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+                  <XAxis dataKey="label" axisLine={false} tickLine={false} tick={TICK} tickMargin={8} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={TICK} />
+                  <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} contentStyle={TOOLTIP} />
+                  <Bar isAnimationActive={false} dataKey="count" name="Applications" fill="var(--viz-series-1)" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+
+            <ChartCard title="Admissions by stage" description="All applications to date">
+              <HorizontalBars data={data.admissionsByStage} name="Applications" />
+            </ChartCard>
+          </div>
+        </>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {data && (
+          <ChartCard title="Study centres" description="By verification status">
+            <HorizontalBars data={data.centersByStatus} name="Centres" />
+          </ChartCard>
+        )}
+
+        {university && (
+        <Card className="gap-5 py-6">
+          <CardHeader className="flex flex-row items-start justify-between gap-4">
+            <div className="space-y-2">
+              <CardTitle>Your university</CardTitle>
+              <CardDescription>{filled} of {details.length} details filled in</CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => onNavigate?.('tenants')}>
+              Universities
+              <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <dl className="space-y-4">
+              {details.map(({ label, value, icon: Icon }) => (
+                <div key={label} className="flex items-start gap-3">
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <dt className="sr-only">{label}</dt>
+                    <dd className={cn('break-words text-sm', !value && 'italic text-muted-foreground')}>
+                      {value || `${label} not added`}
+                    </dd>
+                  </div>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+        )}
+
+        <Card className="gap-5 py-6">
+          <CardHeader className="flex flex-row items-start justify-between gap-4">
+            <div className="space-y-2">
+              <CardTitle>System status</CardTitle>
+              <CardDescription>{checkedAt ? `Checked at ${checkedAt.toLocaleTimeString()}` : 'Checking…'}</CardDescription>
+            </div>
+            <Button variant="ghost" size="icon" aria-label="Check again" onClick={checkHealth} disabled={health === 'checking'}>
+              <RefreshCw className={cn('h-4 w-4', health === 'checking' && 'animate-spin')} />
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <StatusRow icon={Server} label="Server" health={health} ok={health === 'ok' || health === 'database-down'} />
+            <StatusRow icon={Database} label="Database" health={health} ok={health === 'ok'} />
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Tabs for different views */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-2xl border border-border/70 bg-white/70 p-1.5 shadow-sm dark:bg-card/70">
-          <TabsTrigger value="overview" className="rounded-xl px-4 py-2 text-xs font-semibold data-[state=active]:bg-primary/10 data-[state=active]:text-primary">Overview</TabsTrigger>
-          <TabsTrigger value="university-management" className="rounded-xl px-4 py-2 text-xs font-semibold">University Management</TabsTrigger>
-          <TabsTrigger value="organizations" className="rounded-xl px-4 py-2 text-xs font-semibold">University Profile</TabsTrigger>
-          <TabsTrigger value="users" className="rounded-xl px-4 py-2 text-xs font-semibold">Users</TabsTrigger>
-          <TabsTrigger value="departments" className="rounded-xl px-4 py-2 text-xs font-semibold">Departments</TabsTrigger>
-          <TabsTrigger value="subdepartments" className="rounded-xl px-4 py-2 text-xs font-semibold">Sub-Departments</TabsTrigger>
-          <TabsTrigger value="center_admissions" className="rounded-xl px-4 py-2 text-xs font-semibold">Admissions</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="overview" className="space-y-6">
-          {/* Overview content - existing dashboard */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2"><OverviewContent metrics={metrics} /></div>
-</div>
-        </TabsContent>
-
-        <TabsContent value="university-management">
-          <UniversitiesPanel />
-        </TabsContent>
-
-        <TabsContent value="organizations">
-          <OrganizationsPanel />
-        </TabsContent>
-
-        <TabsContent value="users">
-          <UsersPanel />
-        </TabsContent>
-
-        <TabsContent value="departments">
-          <DepartmentsPanel />
-        </TabsContent>
-
-        <TabsContent value="subdepartments">
-          <SubDepartmentsPanel />
-        </TabsContent>
-
-        <TabsContent value="center_admissions">
-          <CentersAdmissionsPanel />
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
-
-function OverviewContent({ metrics }: { metrics: any }) {
-  return (
-    <div className="space-y-6">
-      {/* Global Core Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-5">
-        <GlobalMetric 
-            title="Universities"
-          value={metrics.totalOrganizations || 8} 
-          trend="2 Pending" 
-          icon={<Building2 className="w-5 h-5" />}
-          color="primary"
-        />
-        <GlobalMetric 
-          title="Global Users" 
-          value={(metrics.totalEmployees || 0) + (metrics.totalStudents || 0) || "1.5k"} 
-          trend="+84 this week" 
-          icon={<Users className="w-5 h-5" />}
-          color="info"
-        />
-        <GlobalMetric 
-          title="Security Alerts" 
-          value="0" 
-          trend="All clear" 
-          icon={<ShieldAlert className="w-5 h-5" />}
-          color="success"
-        />
-        <GlobalMetric 
-          title="Avg Latency" 
-          value="64ms" 
-          trend="Optimized" 
-          icon={<Server className="w-5 h-5" />}
-          color="warning"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Global Traffic Chart */}
-        <Card className="lg:col-span-2 border-border/70 shadow-sm bg-card overflow-hidden">
-          <CardHeader className="flex flex-row items-center justify-between pb-8">
+      {university && (
+      <Card className="py-6">
+        <CardContent className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="rounded-xl bg-primary/10 p-3 text-primary"><GraduationCap className="h-5 w-5" /></div>
             <div>
-              <CardTitle>System Load & Traffic</CardTitle>
-              <CardDescription>Real-time request processing and latency</CardDescription>
+              <p className="font-semibold">{university?.name || 'No university set up'}</p>
+              <p className="text-sm text-muted-foreground">{university ? `Code ${university.code}` : 'No university record was found.'}</p>
             </div>
-            <div className="flex items-center gap-2">
-               <Badge className="bg-success/10 text-success border-none">Healthy</Badge>
-               <div className="w-2 h-2 rounded-full bg-success animate-pulse" />
-            </div>
-          </CardHeader>
-          <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={globalActivity}>
-                <defs>
-                  <linearGradient id="colorReq" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#E9684A" stopOpacity={0.28}/>
-                    <stop offset="95%" stopColor="#F4B183" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fontSize: 10}} />
-                <YAxis hide />
-                <Tooltip contentStyle={{ borderRadius: '12px' }} />
-                <Area 
-                  type="monotone" 
-                  dataKey="requests" 
-                  stroke="#E9684A" 
-                  strokeWidth={3} 
-                  fillOpacity={1} 
-                  fill="url(#colorReq)" 
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        {/* Global Universities */}
-        <Card className="border-border/70 shadow-sm bg-card">
-          <CardHeader>
-            <CardTitle>University Pulse</CardTitle>
-            <CardDescription>Activity per institution</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-             <OrgPulseItem name="Global University" health={98} users="840" status="Active" />
-             <OrgPulseItem name="Northern Academy" health={84} users="320" status="Attention" />
-             <OrgPulseItem name="Tech Institute" health={99} users="210" status="Active" />
-             <OrgPulseItem name="Science College" health={92} users="180" status="Active" />
-             <Button variant="outline" className="w-full mt-4 h-9 text-xs font-bold border-primary/20 hover:bg-primary/5 text-primary">
-               View All Universities
-               <ChevronRight className="w-3 h-3 ml-2" />
-             </Button>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Security / Audit Log */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg">Security Audit Log</CardTitle>
-            <Shield className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="space-y-4">
-             <AuditItem 
-               user="superadmin" 
-               action="Modified License" 
-               target="Global Uni" 
-               time="10m ago" 
-               type="info"
-             />
-             <AuditItem 
-               user="org_admin_2" 
-               action="New API Key Generated" 
-               target="..." 
-               time="45m ago" 
-               type="warning"
-             />
-             <AuditItem 
-               user="system" 
-               action="Auto-Backup Completed" 
-               target="Local Storage" 
-               time="2h ago" 
-               type="success"
-             />
-          </CardContent>
-        </Card>
-
-        {/* Global Search / Quick Access */}
-        <div className="space-y-4">
-           <div className="relative group">
-             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
-             <input 
-               placeholder="Global search across universities, users, or audit logs..."
-               className="w-full h-14 pl-12 pr-4 rounded-2xl bg-card/60 backdrop-blur-xl border border-border focus:border-primary/50 outline-none shadow-lg transition-all"
-             />
-             <div className="absolute right-4 top-1/2 -translate-y-1/2 px-2 py-1 bg-muted rounded text-[10px] font-bold text-muted-foreground">⌘ K</div>
-           </div>
-           
-           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-             <QuickAccessBtn icon={<Lock className="w-5 h-5" />} title="Permissions" desc="Global RBAC" />
-             <QuickAccessBtn icon={<Globe className="w-5 h-5" />} title="Domains" desc="Whitelabeling" />
-             <QuickAccessBtn icon={<Key className="w-5 h-5" />} title="License Keys" desc="Compliance" />
-             <QuickAccessBtn icon={<Server className="w-5 h-5" />} title="Resources" desc="Server Health" />
-           </div>
-        </div>
-      </div>
+          </div>
+          {university && (
+            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-10">
+              <Fact label="Status">
+                <Badge variant="outline" className="capitalize">{university.status}</Badge>
+              </Fact>
+              <Fact label="Category">
+                <span className="capitalize">{university.category?.replace(/_/g, ' ') || 'Not set'}</span>
+              </Fact>
+              <Fact label="Coordinator">{university.coordinatorName || 'Not assigned'}</Fact>
+            </dl>
+          )}
+        </CardContent>
+      </Card>
+      )}
     </div>
   );
 }
 
-function GlobalMetric({ title, value, trend, icon, color }: any) {
-  const colorMap: any = {
-    primary: "text-primary",
-    info: "text-info",
-    success: "text-success",
-    warning: "text-warning",
-  };
+const TICK = { fontSize: 12, fill: 'hsl(var(--muted-foreground))' };
+const TOOLTIP = {
+  borderRadius: 8,
+  border: '1px solid hsl(var(--border))',
+  background: 'hsl(var(--card))',
+  color: 'hsl(var(--foreground))',
+  fontSize: 12,
+};
 
+function Stat({ label, value, icon: Icon }: { label: string, value: number, icon: ElementType }) {
   return (
-    <Card className="border-border/70 shadow-sm hover:-translate-y-0.5 hover:border-primary/40 transition-all duration-300">
-      <CardContent className="p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className={cn("p-2.5 rounded-xl bg-muted", colorMap[color])}>
-            {icon}
-          </div>
-          <span className="rounded-full bg-muted px-2.5 py-1 text-[9px] font-bold text-muted-foreground uppercase">{trend}</span>
-        </div>
+    <Card className="py-5">
+      <CardContent className="flex items-center justify-between gap-3 px-5">
         <div>
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">{title}</p>
-          <p className="text-3xl font-bold tracking-tight mt-1 text-foreground">{value}</p>
+          <p className="text-sm text-muted-foreground">{label}</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight">{value.toLocaleString()}</p>
         </div>
+        <div className="rounded-xl bg-muted p-3 text-muted-foreground"><Icon className="h-5 w-5" /></div>
       </CardContent>
     </Card>
   );
 }
 
-function OrgPulseItem({ name, health, users, status }: any) {
+function ChartCard({ title, description, className, children }: { title: string, description: string, className?: string, children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between p-2">
-       <div className="flex items-center gap-3">
-         <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center font-bold text-[10px]">{name.substring(0, 2).toUpperCase()}</div>
-         <div>
-           <p className="text-xs font-bold">{name}</p>
-           <p className="text-[10px] text-muted-foreground">{users} Active Users</p>
-         </div>
-       </div>
-         <div className="flex items-center gap-3">
-            <div className="text-right">
-               <p className={cn("text-xs font-bold", health > 90 ? "text-success" : "text-warning")}>{health}%</p>
-               <p className="text-[9px] text-muted-foreground uppercase leading-none">{status}</p>
-            </div>
-            <Button variant="ghost" size="icon-sm"><MoreHorizontal className="w-4 h-4" /></Button>
-         </div>
+    <Card className={cn('min-w-0 gap-5 py-6', className)}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+function HorizontalBars({ data, name }: { data: Count[], name: string }) {
+  return (
+    <ResponsiveContainer width="100%" height={Math.max(180, data.length * 44)}>
+      <BarChart data={data} layout="vertical" margin={{ top: 0, right: 32, bottom: 0, left: 0 }}>
+        <XAxis type="number" hide allowDecimals={false} />
+        <YAxis type="category" dataKey="label" width={130} axisLine={false} tickLine={false} tick={TICK} />
+        <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} contentStyle={TOOLTIP} />
+        <Bar isAnimationActive={false} dataKey="count" name={name} fill="var(--viz-series-1)" radius={[0, 4, 4, 0]} barSize={16}>
+          <LabelList dataKey="count" position="right" style={{ fontSize: 12, fill: 'hsl(var(--foreground))' }} />
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+function StatusRow({ icon: Icon, label, health, ok }: { icon: ElementType, label: string, health: Health, ok: boolean }) {
+  const checking = health === 'checking';
+  return (
+    <div className="flex items-center justify-between rounded-xl border border-border p-3">
+      <div className="flex items-center gap-3 text-sm font-medium">
+        <Icon className="h-4 w-4 text-muted-foreground" />
+        {label}
+      </div>
+      <div className="flex items-center gap-1.5 text-sm">
+        {!checking && (ok
+          ? <CheckCircle2 className="h-4 w-4 text-success" />
+          : <CircleAlert className="h-4 w-4 text-destructive" />)}
+        {checking ? 'Checking…' : ok ? 'Online' : 'Unavailable'}
+      </div>
     </div>
   );
 }
 
-function AuditItem({ user, action, target, time, type }: any) {
-  const typeMap: any = {
-    success: "bg-success",
-    warning: "bg-warning",
-    info: "bg-info",
-    error: "bg-error",
-  };
-
+function Fact({ label, children }: { label: string, children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 p-2 rounded-lg hover:bg-muted/30 transition-all">
-       <div className={cn("w-1.5 h-1.5 rounded-full mt-1.5 shrink-0", typeMap[type])} />
-       <div className="min-w-0">
-          <p className="text-xs font-bold truncate">
-            <span className="text-primary">{user}</span> {action} <span className="text-muted-foreground">{target}</span>
-          </p>
-          <p className="text-[10px] text-muted-foreground mt-0.5">{time}</p>
-       </div>
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-sm font-medium">{children}</dd>
     </div>
-  );
-}
-
-function QuickAccessBtn({ icon, title, desc }: any) {
-  return (
-    <button className="flex flex-col gap-3 p-4 rounded-2xl bg-card border border-border hover:border-primary/40 hover:bg-primary/5 transition-all text-left group">
-       <div className="p-2 w-fit rounded-lg bg-muted group-hover:bg-primary/10 group-hover:text-primary transition-colors">
-         {icon}
-       </div>
-       <div>
-         <h5 className="text-xs font-bold">{title}</h5>
-         <p className="text-[9px] text-muted-foreground">{desc}</p>
-       </div>
-    </button>
   );
 }

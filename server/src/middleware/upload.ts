@@ -1,8 +1,19 @@
 // @ts-nocheck
 import multer from 'multer';
+import { AsyncResource } from 'node:async_hooks';
 import path from 'path';
 import fs from 'fs';
 import { Request } from 'express';
+
+// Keeps the request's tenant context across multer's asynchronous file handling
+const keepContext = (instance: multer.Multer) => {
+  const wrap = (method: 'single' | 'array' | 'fields' | 'any' | 'none') =>
+    (...args: any[]) => {
+      const middleware = (instance[method] as any)(...args);
+      return (req: any, res: any, next: any) => middleware(req, res, AsyncResource.bind(next));
+    };
+  return { single: wrap('single'), array: wrap('array'), fields: wrap('fields'), any: wrap('any'), none: wrap('none') };
+};
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -36,7 +47,7 @@ const fileFilter = (
   }
 };
 
-export const upload = multer({
+const uploadMulter = multer({
   storage,
   limits: {
     fileSize: parseInt(process.env.MAX_FILE_SIZE || '104857600'), // 100MB default
@@ -60,7 +71,7 @@ const paymentProofFileFilter = (
 // Files kept in memory are stored in the database as data URLs, so cap them well below the disk upload limit
 const DB_FILE_SIZE_LIMIT = parseInt(process.env.MAX_DB_FILE_SIZE || '10485760'); // 10MB default
 
-export const uploadPaymentProof = multer({
+const uploadPaymentProofMulter = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: DB_FILE_SIZE_LIMIT,
@@ -90,7 +101,7 @@ const documentFileFilter = (
 };
 
 // Enrollment documents (certificates, photos, ID proofs) stored in the database
-export const uploadDocument = multer({
+const uploadDocumentMulter = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: DB_FILE_SIZE_LIMIT,
@@ -115,17 +126,23 @@ const videoFileFilter = (
 };
 
 // Module videos are stored in the database (see services/fileStorage.ts)
-export const uploadVideo = multer({
+const uploadVideoMulter = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: videoFileFilter,
 });
 
 // Study materials (E-Books, video classes) are stored in the database, so they are kept in memory
-export const uploadMaterial = multer({
+const uploadMaterialMulter = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: parseInt(process.env.MAX_MATERIAL_FILE_SIZE || '26214400'), // 25MB default
   },
   fileFilter,
 });
+
+export const upload = keepContext(uploadMulter);
+export const uploadPaymentProof = keepContext(uploadPaymentProofMulter);
+export const uploadDocument = keepContext(uploadDocumentMulter);
+export const uploadVideo = keepContext(uploadVideoMulter);
+export const uploadMaterial = keepContext(uploadMaterialMulter);

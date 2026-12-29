@@ -490,6 +490,10 @@ export const getComplaint = asyncHandler(async (req: AuthRequest, res: Response)
   res.json({ success: true, data: { ...complaint, response: complaint.resolution } });
 });
 export const createComplaint = asyncHandler(async (req: AuthRequest, res: Response) => {
+  if (req.user.role === 'superadmin') {
+    res.status(403).json({ success: false, message: 'The super admin reviews complaints and does not raise them' });
+    return;
+  }
   const { subject, description, category, priority = 'medium' } = req.body;
   if (typeof subject !== 'string' || !subject.trim() ||
       typeof description !== 'string' || !description.trim() ||

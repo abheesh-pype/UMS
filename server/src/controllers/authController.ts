@@ -1,11 +1,13 @@
 // @ts-nocheck
+import { readBrand } from '../utils/brand.js';
+import { redeemHandoffCode } from '../utils/handoff.js';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
 import { generateToken, generateRefreshToken } from '../utils/jwt.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { hashPassword, comparePassword, generateUserId } from '../utils/authUtils.js';
-import { getSingleTenantContext } from '../utils/contextHelper.js';
+import { getTenantContext, getUniversityId } from '../utils/contextHelper.js';
 
 // @desc    Register user
 // @route   POST /api/v1/auth/register
@@ -22,7 +24,7 @@ export const register = asyncHandler(async (req: AuthRequest, res: Response) => 
     designation,
     reportingTo,
   } = req.body;
-  const { organizationId, universityId } = await getSingleTenantContext();
+  const { organizationId, universityId } = await getTenantContext();
 
   // Check if user exists
   const userExists = await prisma.user.findUnique({ where: { email } });
@@ -86,12 +88,9 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
     return;
   }
 
-  const { organizationId, universityId } = await getSingleTenantContext();
-
-  // Check for user (by email or unique userId)
+  // Check for user (by email or unique userId). The account decides the tenant.
   const user = await prisma.user.findFirst({ 
     where: {
-      organizationId,
       OR: [
         { email: { equals: loginIdentifier, mode: 'insensitive' } },
         { userId: { equals: loginIdentifier, mode: 'insensitive' } }
@@ -109,6 +108,13 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
     res.status(401).json({ success: false, message: 'Invalid credentials' });
     return;
   }
+
+  const { organizationId } = user;
+  if (['inactive', 'suspended'].includes((user as any).organization?.status)) {
+    res.status(403).json({ success: false, message: 'This organization is suspended' });
+    return;
+  }
+  const universityId = await getUniversityId(organizationId);
 
   // Check if password matches
   const isMatch = await comparePassword(loginPassword, user.password);
@@ -191,10 +197,13 @@ export const getMe = asyncHandler(async (req: AuthRequest, res: Response) => {
     }
   });
 
+  const { password: _password, ...safeUser } = user || {};
+
   res.status(200).json({
     success: true,
     data: {
-      ...user,
+      ...safeUser,
+      brand: readBrand(user?.organization?.metadata),
       designation: user?.designation || (user as any)?.designationRef?.title,
     },
   });
@@ -261,4 +270,19 @@ export const logout = asyncHandler(async (req: AuthRequest, res: Response) => {
     success: true,
     data: {},
   });
+});
+
+// @desc    Exchange a one-time code from a university's website for a session
+// @route   POST /api/v1/auth/handoff
+export const handoff = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const userId = redeemHandoffCode(req.body?.code);
+  const user = userId
+    ? await prisma.user.findUnique({ where: { id: userId }, include: { organization: true } })
+    : null;
+  if (!user || ['inactive', 'suspended'].includes(user.organization?.status as string)) {
+    res.status(401).json({ success: false, message: 'This sign-in link has expired. Sign in again.' });
+    return;
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { lastLogin: new Date() } });
+  res.json({ success: true, data: { token: generateToken(user.id) } });
 });

@@ -32,6 +32,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { useUniversityBrand } from '@/hooks/useUniversityBrand';
 import { PunchWidget } from '@/components/attendance/PunchWidget';
 
 interface TableItem {
@@ -78,6 +79,8 @@ export function PrismaLayout({
     return document.documentElement.classList.contains('dark') || 
            localStorage.getItem('theme') === 'dark';
   });
+
+  const brand = useUniversityBrand(userId);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -244,11 +247,15 @@ export function PrismaLayout({
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         <div className="h-16 flex items-center px-6 gap-3 border-b border-sidebar-border relative">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-primary to-orange-300 flex items-center justify-center shadow-lg shadow-primary/20">
-            <Database className="w-5 h-5 text-white" />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-bold text-sm tracking-tight text-sidebar-foreground">UMS</span>
+          {brand?.logo ? (
+            <img src={brand.logo} alt="" className="w-8 h-8 shrink-0 rounded-xl bg-white object-contain p-0.5" />
+          ) : (
+            <div className="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-primary to-orange-300 flex items-center justify-center shadow-lg shadow-primary/20">
+              <Database className="w-5 h-5 text-white" />
+            </div>
+          )}
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate font-bold text-sm tracking-tight text-sidebar-foreground" title={brand?.name}>{brand?.name || 'UMS'}</span>
             <span className="text-[10px] text-sidebar-foreground/50 uppercase font-bold tracking-widest">UMS</span>
           </div>
           {/* Mobile Close Button */}
@@ -300,21 +307,21 @@ export function PrismaLayout({
                     'w-full px-4 py-2.5 rounded-lg text-left text-sm transition-all duration-200 flex items-center gap-3 group',
                     table.disabled && 'cursor-not-allowed opacity-50',
                     isActive
-                      ? 'bg-[#35252c] text-[#ff5945] font-semibold shadow-none ring-1 ring-white/90 rounded-xl'
+                      ? 'bg-sidebar-primary/15 text-sidebar-primary font-semibold shadow-none ring-1 ring-sidebar-foreground/90 rounded-xl'
                       : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
                   )}
                 >
                   <div className={cn(
                     "p-1.5 rounded-md transition-colors shrink-0",
                     isActive
-                      ? "bg-[#f15340] text-white"
+                      ? "bg-sidebar-primary text-sidebar-primary-foreground"
                       : "bg-sidebar-accent text-sidebar-foreground/60 group-hover:text-sidebar-foreground"
                   )}>
                     {table.icon}
                   </div>
                   <span className="truncate">{table.label}</span>
                   {hasChildren ? <ChevronRight className={cn('ml-auto w-4 h-4 transition-transform', isExpanded && 'rotate-90')} /> : isActive && (
-                    <div className="ml-auto w-1.5 h-1.5 rounded-full bg-[#f15340] shrink-0" />
+                    <div className="ml-auto w-1.5 h-1.5 rounded-full bg-sidebar-primary shrink-0" />
                   )}
                 </button>
                 {hasChildren && isExpanded && (
@@ -326,7 +333,7 @@ export function PrismaLayout({
                         className={cn(
                           'w-full px-3 py-2 rounded-lg text-left text-xs transition-colors',
                           activeTable === child.id
-                            ? 'bg-[#35252c] text-[#ff5945] font-semibold ring-1 ring-white/90 rounded-xl'
+                            ? 'bg-sidebar-primary/15 text-sidebar-primary font-semibold ring-1 ring-sidebar-foreground/90 rounded-xl'
                             : 'text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground'
                         )}
                       >
@@ -405,7 +412,7 @@ export function PrismaLayout({
               <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{schema}</span>
             </div>}
 
-            {!isStudent && <PunchWidget variant="header" />}
+            {!isStudent && userRole !== 'superadmin' && <PunchWidget variant="header" />}
             
             <div className="h-8 w-px bg-border mx-1" />
             
@@ -427,37 +434,40 @@ export function PrismaLayout({
                     <div className="px-3 py-2 border-b border-border">
                       <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Settings</p>
                     </div>
-                    <div className="p-1">
-                      <button
-                        className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
-                        onClick={() => { onTableChange('att-settings'); setIsSettingsOpen(false); }}
-                      >
-                        <Clock className="w-4 h-4 text-muted-foreground" />
-                        Attendance Settings
-                      </button>
-                      <button
-                        className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
-                        onClick={() => { onTableChange('salary-config'); setIsSettingsOpen(false); }}
-                      >
-                        <Settings className="w-4 h-4 text-muted-foreground" />
-                        Salary Config
-                      </button>
-                      <button
-                        className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
-                        onClick={() => { onTableChange('leave-alloc'); setIsSettingsOpen(false); }}
-                      >
-                        <Calendar className="w-4 h-4 text-muted-foreground" />
-                        Leave Allocation
-                      </button>
-                      <button
-                        className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
-                        onClick={() => { onTableChange('study-centre-customisation'); setIsSettingsOpen(false); }}
-                      >
-                        <Settings className="w-4 h-4 text-muted-foreground" />
-                        Customisation
-                      </button>
-                    </div>
-                    <div className="p-1 border-t border-border">
+                    {/* These pages belong to the HR and Org Admin dashboards, not the Super Admin's */}
+                    {userRole !== 'superadmin' && (
+                      <div className="p-1">
+                        <button
+                          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
+                          onClick={() => { onTableChange('att-settings'); setIsSettingsOpen(false); }}
+                        >
+                          <Clock className="w-4 h-4 text-muted-foreground" />
+                          Attendance Settings
+                        </button>
+                        <button
+                          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
+                          onClick={() => { onTableChange('salary-config'); setIsSettingsOpen(false); }}
+                        >
+                          <Settings className="w-4 h-4 text-muted-foreground" />
+                          Salary Config
+                        </button>
+                        <button
+                          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
+                          onClick={() => { onTableChange('leave-alloc'); setIsSettingsOpen(false); }}
+                        >
+                          <Calendar className="w-4 h-4 text-muted-foreground" />
+                          Leave Allocation
+                        </button>
+                        <button
+                          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
+                          onClick={() => { onTableChange('study-centre-customisation'); setIsSettingsOpen(false); }}
+                        >
+                          <Settings className="w-4 h-4 text-muted-foreground" />
+                          Customisation
+                        </button>
+                      </div>
+                    )}
+                    <div className={cn('p-1', userRole !== 'superadmin' && 'border-t border-border')}>
                       <button
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-muted transition-colors text-left"
                         onClick={() => { toggleTheme(); setIsSettingsOpen(false); }}

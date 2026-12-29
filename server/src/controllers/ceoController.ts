@@ -152,7 +152,7 @@ export const getCenterOnboardingOverview = asyncHandler(async (req: AuthRequest,
     const hrs = Math.round((Date.now() - new Date(c.updatedAt).getTime()) / 3600000);
     const slaBreached = (c.onboardingStatus?.stage === 'operations' && c.onboardingStatus?.state === 'pending') && hrs > SLA_HOURS;
     const universities = await prisma.university.findMany({
-      where: { id: { in: c.universityIds || [] }, organizationId: req.user.organizationId, singletonKey: 'primary' },
+      where: { id: { in: c.universityIds || [] }, organizationId: req.user.organizationId },
       select: { id: true, name: true, code: true }
     });
     return {

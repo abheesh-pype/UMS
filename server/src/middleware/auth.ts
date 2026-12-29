@@ -2,7 +2,8 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma.js';
-import { getSingleTenantContext } from '../utils/contextHelper.js';
+import { getUniversityId } from '../utils/contextHelper.js';
+import { runInTenant } from '../lib/tenant.js';
 
 export interface AuthRequest extends Request {
   user?: any;
@@ -14,8 +15,8 @@ export interface AuthRequest extends Request {
 const AUTH_USER_CACHE_MS = 5000;
 const authUserCache = new Map<string, { expiresAt: number; user: Promise<any> }>();
 
-const loadAuthUser = (id: string, organizationId: string) => {
-  const key = `${organizationId}:${id}`;
+const loadAuthUser = (id: string) => {
+  const key = id;
   const now = Date.now();
   const cached = authUserCache.get(key);
   if (cached && cached.expiresAt > now) return cached.user;
@@ -27,7 +28,7 @@ const loadAuthUser = (id: string, organizationId: string) => {
   }
   // Same result as `include: { organization, department, branch, studyCenter, subDepartment: { include: { parentDept } } }`,
   // but the related rows are fetched in parallel instead of one after another.
-  const user = prisma.user.findFirst({ where: { id, organizationId } }).then(async found => {
+  const user = prisma.user.findFirst({ where: { id } }).then(async found => {
     if (!found) return null;
     const [organization, department, branch, studyCenter, subDepartment] = await Promise.all([
       found.organizationId ? prisma.organization.findUnique({ where: { id: found.organizationId } }) : null,
@@ -74,13 +75,20 @@ export const protect = async (
       return;
     }
 
-    const { organizationId, universityId } = await getSingleTenantContext();
-    const user = await loadAuthUser(decoded.id, organizationId);
+    // The account decides the tenant; everything after this is limited to it
+    const user = await loadAuthUser(decoded.id);
 
-    if (!user) {
+    if (!user?.organizationId) {
       res.status(401).json({ success: false, message: 'User not found' });
       return;
     }
+
+    const { organizationId } = user;
+    if (['inactive', 'suspended'].includes(user.organization?.status)) {
+      res.status(403).json({ success: false, message: 'This organization is suspended' });
+      return;
+    }
+    const universityId = await getUniversityId(organizationId);
 
     req.user = {
       ...user,
@@ -113,7 +121,7 @@ export const protect = async (
       });
     }
 
-    next();
+    runInTenant(organizationId, () => next());
   } catch (error) {
     res.status(500).json({ success: false, message: 'Auth error' });
   }
@@ -155,4 +163,15 @@ export const authorize = (...roles: string[]) => {
 
     res.status(403).json({ success: false, message: 'Access denied' });
   };
+};
+
+/** Only a superadmin may create or promote a superadmin. */
+export const guardSuperadminRole = (req: AuthRequest, res: Response, next: NextFunction): void => {
+  const submitted = [req.body, ...(Array.isArray(req.body?.users) ? req.body.users : [])];
+  const grantsSuperadmin = submitted.some(item => [item?.role, item?.newRole].includes('superadmin'));
+  if (grantsSuperadmin && req.user?.role !== 'superadmin') {
+    res.status(403).json({ success: false, message: 'Only a super admin can assign that role' });
+    return;
+  }
+  next();
 };

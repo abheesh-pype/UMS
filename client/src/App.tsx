@@ -6,6 +6,9 @@ import { PrismaLayout } from '@/components/layout/PrismaLayout';
 import { DataGrid } from '@/components/ui/data-grid';
 import PublicRegisterPage from '@/pages/PublicRegisterPage';
 import PublicStudentApplicationPage from '@/pages/PublicStudentApplicationPage';
+import BrandGate from '@/components/BrandGate';
+import NoUniversityPage from '@/pages/NoUniversityPage';
+import { getUniversityCode } from '@/lib/university';
 import { getOpsNavItems } from '@/pages/navItems';
 import { getHRNavItems } from '@/pages/navItems';
 import { getFinanceNavItems } from '@/pages/navItems';
@@ -47,6 +50,7 @@ const TABLE_TO_TAB: Record<string, string> = {
   // Superadmin
   organizations: 'organizations',
   licenses: 'licenses',
+  tenants: 'tenants',
   // Org Admin
   hierarchy: 'hierarchy',
   branches: 'branches',
@@ -233,6 +237,14 @@ function App() {
   const isPublicStudentApplicationPage = window.location.pathname === '/apply'
     || window.location.pathname === '/application-status'
     || /^\/application-status\/[^/]+$/.test(window.location.pathname);
+  // There is no common form: each needs a university, an invite link, a private tracking link,
+  // or (status only) details just verified at sign-in. Decided once, when the page loads.
+  const [hasFormAccess] = useState(() => {
+    const path = window.location.pathname;
+    if (getUniversityCode()) return true;
+    if (path === '/apply') return new URLSearchParams(window.location.search).has('invite');
+    return path.startsWith('/application-status/') || Boolean(sessionStorage.getItem('publicApplicationStatusCredentials'));
+  });
 
   // Define available tables based on user role
   const getAvailableTables = () => {
@@ -251,11 +263,8 @@ function App() {
 
     if (user.role === 'superadmin') {
       return [
-        { id: 'dashboard', label: 'Dashboard' },
-        { id: 'organizations', label: 'University Settings' },
-        { id: 'users', label: 'Users' },
-        { id: 'departments', label: 'Departments' },
-        { id: 'audit_logs', label: 'Audit Logs' },
+        { id: 'dashboard', label: 'Overview' },
+        { id: 'tenants', label: 'Universities' },
       ];
     }
 
@@ -455,10 +464,11 @@ function App() {
       : [...availableTables, { id: 'complaints', label: 'Complaints' }];
     // Exam Portal entries: everyone with access gets the sign-in button; admins can also assign portal roles.
     // (The Academic Admin already manages this under its own Settings tab.)
+    // Hidden from the Super Admin menu for now.
     const rawTables = [
       ...withComplaints,
-      ...(examPortalAccess.allowed ? [{ id: 'exam-portal-access', label: 'Exam Portal' }] : []),
-      ...(examPortalAccess.canManage && user?.role !== 'academic_admin' ? [{ id: 'exam-portal-users', label: 'Exam Portal Users' }] : []),
+      ...(examPortalAccess.allowed && user?.role !== 'superadmin' ? [{ id: 'exam-portal-access', label: 'Exam Portal' }] : []),
+      ...(examPortalAccess.canManage && !['academic_admin', 'superadmin'].includes(user?.role || '') ? [{ id: 'exam-portal-users', label: 'Exam Portal Users' }] : []),
     ];
     const seen = new Set<string>();
     return rawTables.filter(item => {
@@ -495,7 +505,8 @@ function App() {
     return <PublicRegisterPage />;
   }
   if (isPublicStudentApplicationPage) {
-    return <PublicStudentApplicationPage />;
+    if (!hasFormAccess) return <NoUniversityPage />;
+    return <BrandGate><PublicStudentApplicationPage /></BrandGate>;
   }
 
 

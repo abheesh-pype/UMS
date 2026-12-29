@@ -33,7 +33,10 @@ export function UniversitiesPanel() {
     name: '', code: '', address: '', contact: '', coordinatorName: '', status: 'active', category: 'team_lease', optionalFields: ''
   });
   const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([]);
-  const [accessMode, setAccessMode] = useS 
+  const [accessMode, setAccessMode] = useState<'all' | 'exclusive' | 'multi'>('all');
+
+  const fetchUniversities = useCallback(async () => {
+    setLoading(true);
     try {
       const res = await api.get('/operations/universities');
       setUniversities(res.data.data || []);

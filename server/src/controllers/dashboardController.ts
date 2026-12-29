@@ -2,7 +2,57 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
+import { runUnscoped } from '../lib/tenant.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+
+// Aggregate counts for the Super Admin overview charts. No personal data is returned.
+// Pass no organization to count every university together.
+const getSuperadminOverview = async (organizationId?: string) => {
+  const now = new Date();
+  const months = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5 + i, 1)));
+  const scope = organizationId ? { organizationId } : {};
+  const monthKey = (date: Date) => date.toISOString().slice(0, 7);
+
+  const [students, studyCenters, programs, staff, recent, enrollmentGroups, centerGroups] = await Promise.all([
+    prisma.student.count({ where: scope }),
+    prisma.studyCenter.count({ where: scope }),
+    prisma.program.count({ where: scope }),
+    prisma.user.count({ where: { ...scope, status: 'active', NOT: { role: { in: ['student', 'center_admin', 'superadmin'] } } } }),
+    prisma.enrollment.findMany({ where: { ...scope, createdAt: { gte: months[0] } }, select: { createdAt: true } }),
+    prisma.enrollment.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
+    prisma.studyCenter.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
+  ]);
+
+  // Folds raw statuses into the few stages shown on the chart; unlisted ones count as "Other".
+  const bucket = (groups: any[], stages: Record<string, string[]>) => {
+    const totals: Record<string, number> = Object.fromEntries(Object.keys(stages).map(label => [label, 0]));
+    for (const group of groups) {
+      const label = Object.keys(stages).find(key => stages[key].includes(group.status)) || 'Other';
+      totals[label] = (totals[label] || 0) + group._count._all;
+    }
+    return Object.entries(totals).map(([label, count]) => ({ label, count }));
+  };
+
+  return {
+    totals: { students, studyCenters, programs, staff },
+    admissionsByMonth: months.map(month => ({
+      month: monthKey(month),
+      count: recent.filter(item => monthKey(item.createdAt) === monthKey(month)).length,
+    })),
+    admissionsByStage: bucket(enrollmentGroups, {
+      'Operations review': ['pending_doc_review', 'document_review', 'submitted'],
+      'Finance review': ['pending_finance_review', 'finance_review', 'payment_pending'],
+      'Enrolled': ['enrolled'],
+      'Rejected': ['department_rejected', 'finance_rejected', 'university_rejected', 'rejected'],
+    }),
+    centersByStatus: bucket(centerGroups, {
+      'Active': ['active'],
+      'In verification': ['pending', 'pending_verification', 'ops_resubmitted', 'pending_payment', 'finance_resubmitted'],
+      'Rejected': ['ops_rejected', 'finance_rejected', 'rejected_from_finance', 'rejected'],
+      'Suspended': ['suspended'],
+    }),
+  };
+};
 
 export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Response) => {
   const organizationId = req.user.organizationId;
@@ -13,6 +63,11 @@ export const getDashboardMetrics = asyncHandler(async (req: AuthRequest, res: Re
   if (role === 'superadmin') {
     metrics.totalOrganizations = await prisma.organization.count();
     metrics.activeOrganizations = await prisma.organization.count({ where: { status: 'active' as any } });
+    // A superadmin with no university of their own oversees all of them
+    const ownUniversity = await prisma.university.findFirst({ where: { organizationId }, select: { id: true } });
+    metrics.overview = ownUniversity
+      ? await getSuperadminOverview(organizationId)
+      : await runUnscoped(async () => await getSuperadminOverview());
   }
 
   if (role !== 'superadmin') {
