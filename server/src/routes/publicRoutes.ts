@@ -1,11 +1,7 @@
 // @ts-nocheck
 import express from 'express';
 import {
-  validateInviteToken,
   getPublicStudentInvite,
-  publicRegister,
-  getPaymentStatus,
-  submitPaymentProof,
   getPublicStudentEnrollmentPrograms,
   getPublicStudentEnrollmentSessions,
   checkPublicStudentEnrollmentEmail,
@@ -18,7 +14,8 @@ import {
   submitPublicStudentPaymentProofByCredentials,
   submitPublicStudentPaymentProof,
 } from '../controllers/publicController.js';
-import { upload, uploadDocument, uploadPaymentProof } from '../middleware/upload.js';
+import { uploadDocument, uploadPaymentProof } from '../middleware/upload.js';
+import centerInviteRoutes from './centerInviteRoutes.js';
 import { publicTenant } from '../middleware/publicTenant.js';
 import prisma from '../lib/prisma.js';
 import { currentOrganizationId } from '../lib/tenant.js';
@@ -28,16 +25,13 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 const router = express.Router();
 
 // No auth required on these routes
+router.use('/center-invite', centerInviteRoutes);
 // Colors for a university's application and status forms
 router.get('/brand', publicTenant, asyncHandler(async (_req, res) => {
   const organization = await prisma.organization.findUnique({ where: { id: currentOrganizationId() }, select: { metadata: true } });
   res.json({ success: true, data: readBrand(organization?.metadata) });
 }));
-router.get('/invite/:token', validateInviteToken);
 router.get('/student-invite/:token', publicTenant, getPublicStudentInvite);
-router.post('/register', upload.array('documents', 10), publicRegister);
-router.get('/payment-status/:token', getPaymentStatus);
-router.post('/submit-payment/:token', upload.array('paymentProof', 1), submitPaymentProof);
 router.get('/student-enrollment/programs', publicTenant, getPublicStudentEnrollmentPrograms);
 router.get('/student-enrollment/sessions', publicTenant, getPublicStudentEnrollmentSessions);
 router.post('/student-enrollment/check-email', publicTenant, checkPublicStudentEnrollmentEmail);

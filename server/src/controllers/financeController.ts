@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { activateInvitedCenterAccount } from '../services/centerAccount.js';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
@@ -1004,6 +1005,7 @@ export const financeVerifyCenter = asyncHandler(async (req: AuthRequest, res: Re
         assignedFinanceUser: { select: { id: true, name: true, role: true } },
       }
     });
+    if (action === 'approve') await activateInvitedCenterAccount(updatedCenter, tx);
 
     if (admissionInvoice) {
       const existingInvoice = await tx.invoice.findFirst({

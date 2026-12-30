@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { activateInvitedCenterAccount } from '../services/centerAccount.js';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 import prisma from '../lib/prisma.js';
@@ -1454,6 +1455,7 @@ export const deleteStudyCenter = asyncHandler(async (req: AuthRequest, res: Resp
 });
 export const approveStudyCenter = asyncHandler(async (req: AuthRequest, res: Response) => {
   const center = await prisma.studyCenter.update({ where: { id: req.params.id }, data: { status: 'active' as any } });
+  await activateInvitedCenterAccount(center);
   res.json({ success: true, data: { ...center, _id: center.id } });
 });
 export const suspendStudyCenter = asyncHandler(async (req: AuthRequest, res: Response) => {

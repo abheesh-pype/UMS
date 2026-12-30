@@ -1,445 +1,252 @@
-import { useState, useEffect } from 'react';
-import { Building2, Upload, CheckCircle, AlertCircle, Loader2, CreditCard, FileText } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { AlertCircle, CheckCircle, Clock, FileText, Loader2, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { isAxiosError } from 'axios';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { toast } from 'sonner';
-import axios from 'axios';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { applyBrand, type Brand } from '@/lib/brand';
+import api from '@/lib/api';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+interface Uni { id: string; name: string; code: string; fee?: number | null; }
+interface Invite {
+  inviteType?: string;
+  registered: boolean;
+  brand?: Brand;
+  universities: Uni[];
+  programs?: { id: string; name: string; code: string }[];
+  centerName?: string;
+  status?: string;
+  remarks?: string | null;
+  paymentProofSubmitted?: boolean;
+  canSubmitPayment?: boolean;
+  totalFee?: number;
+  bankDetails?: Record<string, string> | null;
+  login?: { userId: string; email: string } | null;
+}
 
-interface University { id: string; name: string; code: string; }
-interface Program { id: string; name: string; code: string; universityId: string; courseType: string; }
-interface PaymentUni { id: string; name: string; code: string; fee: number | null; }
-interface PaymentStatus {
-  centerId: string;
-  centerName: string;
-  status: string;
-  paymentProof: { url: string; uploadedAt: string; remarks?: string } | null;
-  universities: PaymentUni[];
-  totalFee: number;
+const FIELDS = [
+  { key: 'name', label: 'Centre name' },
+  { key: 'code', label: 'Centre code' },
+  { key: 'address', label: 'Address' },
+  { key: 'contact', label: 'Contact number' },
+  { key: 'email', label: 'Email address', type: 'email' },
+] as const;
+
+const BANK = { accountHolder: 'Account holder', bankName: 'Bank', accountNumber: 'Account number', ifscCode: 'IFSC', branch: 'Branch', upiId: 'UPI ID' };
+
+const messageOf = (error: unknown, fallback: string) =>
+  (isAxiosError<{ message?: string }>(error) && error.response?.data?.message) || fallback;
+
+const multipart = { headers: { 'Content-Type': 'multipart/form-data' } };
+
+function Notice({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-md">
+        <CardContent className="space-y-3 py-6 text-center">
+          <div className="flex justify-center">{icon}</div>
+          <h1 className="text-xl font-bold">{title}</h1>
+          {children}
+        </CardContent>
+      </Card>
+    </main>
+  );
 }
 
 export default function PublicRegisterPage() {
   const token = new URLSearchParams(window.location.search).get('token') || '';
+  const url = `/public/center-invite/${encodeURIComponent(token)}`;
 
-  const [validating, setValidating] = useState(true);
-  const [tokenError, setTokenError] = useState('');
-  const [universities, setUniversities] = useState<University[]>([]);
-  const [invitePrograms, setInvitePrograms] = useState<Program[]>([]);
+  const [invite, setInvite] = useState<Invite | null>(null);
+  const [error, setError] = useState(token ? '' : 'No invite token found in the address.');
+  const [form, setForm] = useState({ name: '', code: '', address: '', contact: '', email: '', password: '' });
+  const [files, setFiles] = useState<File[]>([]);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [remarks, setRemarks] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  // Payment flow state
-  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | null>(null);
-  const [paymentFile, setPaymentFile] = useState<File | null>(null);
-  const [paymentRemarks, setPaymentRemarks] = useState('');
-  const [submittingPayment, setSubmittingPayment] = useState(false);
-  const [paymentSubmitted, setPaymentSubmitted] = useState(false);
-
-  // Registration form state
-  const [form, setForm] = useState({ name: '', code: '', address: '', contact: '', email: '' });
-  const [selectedUnis, setSelectedUnis] = useState<string[]>([]);
-  const [files, setFiles] = useState<FileList | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data: Invite = (await api.get(url)).data.data;
+      if (data.inviteType === 'student') {
+        window.location.replace(`/apply?invite=${encodeURIComponent(token)}`);
+        return;
+      }
+      applyBrand(data.brand);
+      setInvite(data);
+    } catch (failure) {
+      setError(messageOf(failure, 'Could not open this invite link. Try again later.'));
+    }
+  }, [token, url]);
 
   useEffect(() => {
-    if (!token) { setTokenError('No invite token found in the URL.'); setValidating(false); return; }
+    load();
+    return () => applyBrand(null);
+  }, [load]);
 
-    const validateInvite = () => {
-      axios.get(`${API_BASE}/public/invite/${token}`)
-        .then(res => {
-          if (res.data.data?.inviteType === 'student') {
-            window.location.replace(`/apply?invite=${encodeURIComponent(token)}`);
-            return;
-          }
-          setUniversities(res.data.data?.universityIds || []);
-          setInvitePrograms(res.data.data?.programIds || []);
-          setValidating(false);
-        })
-        .catch(err2 => {
-          const msg = err2.response?.data?.message || 'Invalid or expired invite link.';
-          setTokenError(msg);
-          setValidating(false);
-        });
-    };
-
-    // First check if there's already a center registered with this token
-    axios.get(`${API_BASE}/public/payment-status/${token}`)
-      .then(res => {
-        const data: PaymentStatus = res.data.data;
-        setPaymentStatus(data);
-        setValidating(false);
-      })
-      .catch(err => {
-        const status = err.response?.status;
-        if (status === 404) {
-          // No center yet — validate invite for registration
-          validateInvite();
-        } else if (status === 409 || status === 410) {
-          // Invite already used or expired
-          setTokenError(err.response?.data?.message || 'This invite link is no longer valid.');
-          setValidating(false);
-        } else {
-          // Unknown error — still try to validate the invite token
-          validateInvite();
-        }
-      });
-  }, [token]);
-
-  const toggleUni = (id: string) =>
-    setSelectedUnis(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedUnis.length === 0) { toast.error('Select at least one university'); return; }
-    if (!files || files.length === 0) { toast.error('Upload at least one document'); return; }
-
-    setSubmitting(true);
+  const send = async (path: string, body: FormData, done: string) => {
+    setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append('token', token);
-      Object.entries(form).forEach(([k, v]) => fd.append(k, v));
-      selectedUnis.forEach(id => fd.append('universityIds', id));
-      Array.from(files).forEach(f => fd.append('documents', f));
-
-      const res = await axios.post(`${API_BASE}/public/register`, fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      if (res.data.data?.credentials) {
-        setCredentials(res.data.data.credentials);
-      }
-      setSuccess(true);
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Registration failed. Please try again.');
+      await api.post(`${url}/${path}`, body, multipart);
+      toast.success(done);
+      await load();
+    } catch (failure) {
+      toast.error(messageOf(failure, 'Could not submit. Try again.'));
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handlePaymentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!paymentFile) { toast.error('Please select a payment proof file'); return; }
-
-    setSubmittingPayment(true);
-    try {
-      const fd = new FormData();
-      fd.append('paymentProof', paymentFile);
-      if (paymentRemarks) fd.append('remarks', paymentRemarks);
-
-      await axios.post(`${API_BASE}/public/submit-payment/${token}`, fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      setPaymentSubmitted(true);
-      toast.success('Payment proof submitted successfully');
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to submit payment proof');
-    } finally {
-      setSubmittingPayment(false);
-    }
+  const register = (event: FormEvent) => {
+    event.preventDefault();
+    if (!files.length) { toast.error('Upload at least one document'); return; }
+    const body = new FormData();
+    Object.entries(form).forEach(([key, value]) => body.append(key, value));
+    files.forEach(file => body.append('documents', file));
+    send('register', body, 'Registration submitted');
   };
 
-  if (validating) {
+  const pay = (event: FormEvent) => {
+    event.preventDefault();
+    if (!receipt) return;
+    const body = new FormData();
+    body.append('paymentProof', receipt);
+    body.append('remarks', remarks);
+    send('payment', body, 'Receipt submitted');
+  };
+
+  if (error) {
+    return <Notice icon={<AlertCircle className="h-12 w-12 text-destructive" />} title="Invite link not available"><p className="text-sm text-muted-foreground">{error}</p></Notice>;
+  }
+  if (!invite) {
+    return <main className="flex min-h-screen items-center justify-center bg-background"><Loader2 className="h-8 w-8 animate-spin text-primary" /></main>;
+  }
+
+  if (invite.registered && !invite.canSubmitPayment) {
+    const active = invite.status === 'active';
+    const rejected = invite.status?.endsWith('rejected');
+    const title = active ? 'Your centre is approved' : rejected ? 'Application not approved' : invite.paymentProofSubmitted ? 'Payment being checked' : 'Application under review';
+    const Icon = active ? CheckCircle : rejected ? AlertCircle : Clock;
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
+      <Notice icon={<Icon className={`h-12 w-12 ${active ? 'text-success' : rejected ? 'text-destructive' : 'text-primary'}`} />} title={title}>
+        <p className="text-sm text-muted-foreground">
+          {active ? `${invite.centerName} can now sign in.`
+            : rejected ? `Please contact the university about ${invite.centerName}.`
+              : invite.paymentProofSubmitted ? `Finance is checking the receipt for ${invite.centerName}.`
+                : `${invite.centerName} is being checked. Return to this link to follow progress.`}
+        </p>
+        {invite.remarks && <p className="rounded-lg bg-muted p-3 text-sm">{invite.remarks}</p>}
+        {invite.login && !rejected && <p className="text-sm">Sign in with <strong>{invite.login.email}</strong> or user ID <strong>{invite.login.userId}</strong>{active ? '.' : ' once approved.'}</p>}
+        {active && <Button onClick={() => window.location.assign('/')}>Sign in</Button>}
+      </Notice>
     );
   }
 
-  if (tokenError) {
+  if (invite.registered) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="py-12 text-center">
-            <AlertCircle className="w-12 h-12 mx-auto mb-4 text-destructive" />
-            <h2 className="text-xl font-bold mb-2">Invalid Invite Link</h2>
-            <p className="text-muted-foreground">{tokenError}</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // Center is active
-  if (paymentStatus?.status === 'active') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="py-12 text-center">
-            <CheckCircle className="w-12 h-12 mx-auto mb-4 text-green-500" />
-            <h2 className="text-xl font-bold mb-2">Registration Complete</h2>
-            <p className="text-muted-foreground">
-              {paymentStatus.centerName} is now active. Check your email for login credentials.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // Center is rejected
-  if (paymentStatus?.status === 'rejected') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="py-12 text-center">
-            <AlertCircle className="w-12 h-12 mx-auto mb-4 text-destructive" />
-            <h2 className="text-xl font-bold mb-2">Application Rejected</h2>
-            <p className="text-muted-foreground">
-              Your application for {paymentStatus.centerName} has been rejected. Please contact support.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // Center pending verification or ops_verified — show submitted confirmation
-  if (paymentStatus && paymentStatus.status !== 'pending_payment') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="py-12 text-center">
-            <CheckCircle className="w-12 h-12 mx-auto mb-4 text-green-500" />
-            <h2 className="text-xl font-bold mb-2">Application Submitted</h2>
-            <p className="text-muted-foreground">
-              Your registration for <strong>{paymentStatus.centerName}</strong> is under review.
-            </p>
-            <Badge className="mt-3" variant="outline">{paymentStatus.status.replace(/_/g, ' ')}</Badge>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // Registration success (just submitted)
-  if (success) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="py-12 text-center space-y-4">
-            <CheckCircle className="w-12 h-12 mx-auto text-green-500" />
-            <h2 className="text-xl font-bold">Registration Submitted</h2>
-            <p className="text-muted-foreground text-sm">
-              Your study center registration has been submitted. Our operations team will review your documents.
-            </p>
-            {credentials && (
-              <div className="mt-4 p-4 rounded-xl bg-primary/5 border border-primary/20 text-left space-y-3">
-                <p className="text-sm font-semibold text-center">Your Portal Login Credentials</p>
-                <p className="text-xs text-muted-foreground text-center">Save these — you'll need them to log in and complete payment after ops approval.</p>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between bg-background rounded-lg px-3 py-2 border border-border">
-                    <span className="text-xs text-muted-foreground">Email</span>
-                    <span className="text-sm font-mono font-medium">{credentials.email}</span>
-                  </div>
-                  <div className="flex items-center justify-between bg-background rounded-lg px-3 py-2 border border-border">
-                    <span className="text-xs text-muted-foreground">Password</span>
-                    <span className="text-sm font-mono font-medium">{credentials.password}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // PAYMENT STEP — center is pending_payment
-  if (paymentStatus?.status === 'pending_payment') {
-    if (paymentSubmitted || paymentStatus.paymentProof) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-background p-4">
-          <Card className="max-w-md w-full">
-            <CardContent className="py-12 text-center">
-              <CheckCircle className="w-12 h-12 mx-auto mb-4 text-green-500" />
-              <h2 className="text-xl font-bold mb-2">Payment Proof Submitted</h2>
-              <p className="text-muted-foreground">
-                Your payment proof for <strong>{paymentStatus.centerName}</strong> has been submitted. Finance team will verify and activate your account.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      );
-    }
-
-    return (
-      <div className="min-h-screen bg-background py-10 px-4">
-        <div className="max-w-xl mx-auto">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="p-2 rounded-xl bg-primary/10 text-primary"><CreditCard className="w-6 h-6" /></div>
-            <div>
-              <h1 className="text-2xl font-bold">Authorisation Fee Payment</h1>
-              <p className="text-muted-foreground text-sm">{paymentStatus.centerName}</p>
-            </div>
-          </div>
-
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="text-base">Fee Breakdown</CardTitle>
-              <CardDescription>Pay the authorisation fee for each selected university.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {paymentStatus.universities.map(u => (
-                <div key={u.id} className="flex items-center justify-between text-sm py-1">
-                  <span>{u.name} <span className="text-muted-foreground">({u.code})</span></span>
-                  {u.fee !== null ? (
-                    <span className="font-semibold">₹{u.fee.toLocaleString()}</span>
-                  ) : (
-                    <Badge variant="destructive" className="text-[10px]">Fee not configured</Badge>
-                  )}
+      <main className="min-h-screen bg-background px-4 py-10">
+        <div className="mx-auto max-w-xl space-y-6">
+          <header>
+            <h1 className="text-2xl font-bold">Authorisation fee payment</h1>
+            <p className="text-sm text-muted-foreground">{invite.centerName}</p>
+          </header>
+          {invite.remarks && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">Finance returned your receipt: {invite.remarks}</p>}
+          <Card>
+            <CardHeader><CardTitle>Amount to pay</CardTitle></CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {invite.universities.map(university => (
+                <div key={university.id} className="flex justify-between gap-4">
+                  <span>{university.name}</span>
+                  <span className="font-semibold">{university.fee == null ? 'Ask the university' : `₹${university.fee.toLocaleString()}`}</span>
                 </div>
               ))}
-              <div className="flex items-center justify-between font-bold text-base pt-2 border-t border-border">
-                <span>Total</span>
-                <span>₹{paymentStatus.totalFee.toLocaleString()}</span>
+              <div className="flex justify-between border-t border-border pt-2 text-base font-bold">
+                <span>Total</span><span>₹{(invite.totalFee ?? 0).toLocaleString()}</span>
               </div>
+              {invite.bankDetails && (
+                <dl className="mt-4 space-y-1 rounded-lg bg-muted p-4">
+                  {Object.entries(BANK).filter(([key]) => invite.bankDetails?.[key]).map(([key, label]) => (
+                    <div key={key} className="flex justify-between gap-4"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium">{invite.bankDetails![key]}</dd></div>
+                  ))}
+                </dl>
+              )}
             </CardContent>
           </Card>
-
-          <form onSubmit={handlePaymentSubmit} className="space-y-6">
+          <form onSubmit={pay} className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Upload Payment Proof</CardTitle>
-                <CardDescription>Upload your bank transfer receipt or payment screenshot.</CardDescription>
+                <CardTitle>Payment receipt</CardTitle>
+                <CardDescription>PDF, JPG or PNG, under 5 MB.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <label className="flex flex-col items-center gap-2 p-6 border-2 border-dashed rounded-xl cursor-pointer hover:border-primary/50 transition-colors">
-                  <FileText className="w-8 h-8 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground">
-                    {paymentFile ? paymentFile.name : 'Click to upload payment receipt'}
-                  </span>
-                  <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    className="hidden"
-                    onChange={e => setPaymentFile(e.target.files?.[0] || null)}
-                  />
-                </label>
-                <div className="space-y-1">
-                  <Label htmlFor="remarks">Remarks (optional)</Label>
-                  <Input
-                    id="remarks"
-                    placeholder="e.g. Transaction ID, bank name..."
-                    value={paymentRemarks}
-                    onChange={e => setPaymentRemarks(e.target.value)}
-                  />
+                <Input type="file" accept=".pdf,.jpg,.jpeg,.png" required aria-label="Payment receipt" onChange={event => setReceipt(event.target.files?.[0] ?? null)} />
+                <div className="space-y-2">
+                  <Label htmlFor="remarks">Transaction ID or remarks (optional)</Label>
+                  <Input id="remarks" value={remarks} onChange={event => setRemarks(event.target.value)} />
                 </div>
               </CardContent>
             </Card>
-
-            <Button type="submit" className="w-full" disabled={submittingPayment || !paymentFile}>
-              {submittingPayment
-                ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Submitting...</>
-                : 'Submit Payment Proof'}
-            </Button>
+            <Button type="submit" className="w-full" disabled={busy || !receipt}>{busy ? 'Submitting…' : 'Submit receipt'}</Button>
           </form>
         </div>
-      </div>
+      </main>
     );
   }
 
-  // REGISTRATION FORM
   return (
-    <div className="min-h-screen bg-background py-10 px-4">
-      <div className="max-w-xl mx-auto">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="p-2 rounded-xl bg-primary/10 text-primary"><Building2 className="w-6 h-6" /></div>
-          <div>
-            <h1 className="text-2xl font-bold">Study Center Registration</h1>
-            <p className="text-muted-foreground text-sm">Complete the form to register your center.</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-6">
+    <main className="min-h-screen bg-background px-4 py-10">
+      <div className="mx-auto max-w-xl space-y-6">
+        <header>
+          <h1 className="text-2xl font-bold">Study centre registration</h1>
+          <p className="text-sm text-muted-foreground">Register your centre with {invite.universities[0]?.name ?? 'the university'}.</p>
+        </header>
+        <form onSubmit={register} className="space-y-6">
           <Card>
-            <CardHeader><CardTitle className="text-base">Center Details</CardTitle></CardHeader>
+            <CardHeader><CardTitle>Centre details</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              {(['name', 'code', 'address', 'contact', 'email'] as const).map(field => (
-                <div key={field} className="space-y-1">
-                  <Label htmlFor={field} className="capitalize">{field}</Label>
-                  <Input
-                    id={field}
-                    type={field === 'email' ? 'email' : 'text'}
-                    value={form[field]}
-                    onChange={e => setForm(p => ({ ...p, [field]: e.target.value }))}
-                    required
-                    placeholder={`Enter ${field}`}
-                  />
+              {FIELDS.map(({ key, label, ...field }) => (
+                <div key={key} className="space-y-2">
+                  <Label htmlFor={key}>{label}</Label>
+                  <Input id={key} type={'type' in field ? field.type : 'text'} required value={form[key]} onChange={event => setForm(current => ({ ...current, [key]: event.target.value }))} />
                 </div>
               ))}
+              <div className="space-y-2">
+                <Label htmlFor="password">Password for your centre account</Label>
+                <PasswordInput id="password" required minLength={8} autoComplete="new-password" value={form.password} onChange={event => setForm(current => ({ ...current, password: event.target.value }))} />
+                <p className="text-xs text-muted-foreground">At least 8 characters. You can sign in after approval.</p>
+              </div>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Universities</CardTitle>
-              <CardDescription>Select the universities you want to be associated with.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {universities.map(u => (
-                <div key={u.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50">
-                  <Checkbox
-                    id={`uni-${u.id}`}
-                    checked={selectedUnis.includes(u.id)}
-                    onCheckedChange={() => toggleUni(u.id)}
-                  />
-                  <label htmlFor={`uni-${u.id}`} className="text-sm cursor-pointer">
-                    {u.name} <span className="text-muted-foreground">({u.code})</span>
-                  </label>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          {invitePrograms.length > 0 && (
+          {Boolean(invite.programs?.length) && (
             <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Authorized Programs</CardTitle>
-                <CardDescription>Programs you are authorized to offer at your center.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {invitePrograms.map(p => (
-                  <div key={p.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
-                    <span className="text-sm">{p.name} <span className="text-muted-foreground text-xs">({p.code})</span></span>
-                    <Badge variant="outline" className="text-[10px]">{p.courseType}</Badge>
-                  </div>
-                ))}
-              </CardContent>
+              <CardHeader><CardTitle>Programmes you can offer</CardTitle></CardHeader>
+              <CardContent className="text-sm">{invite.programs!.map(program => program.name).join(', ')}</CardContent>
             </Card>
           )}
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Documents</CardTitle>
-              <CardDescription>Upload registration documents (PDF, images, etc.)</CardDescription>
+              <CardTitle>Documents</CardTitle>
+              <CardDescription>Up to 5 files: PDF, JPG, PNG or Word, each under 5 MB.</CardDescription>
             </CardHeader>
-            <CardContent>
-              <label className="flex flex-col items-center gap-2 p-6 border-2 border-dashed rounded-xl cursor-pointer hover:border-primary/50 transition-colors">
-                <Upload className="w-8 h-8 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">
-                  {files && files.length > 0 ? `${files.length} file(s) selected` : 'Click to upload documents'}
-                </span>
-                <input
-                  type="file"
-                  multiple
-                  accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                  className="hidden"
-                  onChange={e => setFiles(e.target.files)}
-                />
+            <CardContent className="space-y-3">
+              <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 transition-colors hover:border-primary/50">
+                <Upload className="h-8 w-8 text-muted-foreground" />
+                <span className="text-sm text-muted-foreground">Choose documents</span>
+                <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" className="sr-only" onChange={event => setFiles(Array.from(event.target.files ?? []))} />
               </label>
+              {files.map(file => <p key={file.name} className="flex items-center gap-2 text-sm"><FileText className="h-4 w-4 text-muted-foreground" />{file.name}</p>)}
             </CardContent>
           </Card>
 
-          <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Submitting...</> : 'Submit Registration'}
-          </Button>
+          <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Submitting…' : 'Submit registration'}</Button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

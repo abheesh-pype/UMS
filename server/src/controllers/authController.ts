@@ -124,6 +124,11 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
     return;
   }
 
+  if (user.role === 'center_admin' && user.status !== 'active') {
+    res.status(403).json({ success: false, message: 'Your study centre is not approved yet. Check your invite link for its status.' });
+    return;
+  }
+
   if (user.role === 'student') {
     const student = await prisma.student.findFirst({
       where: {
